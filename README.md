@@ -61,6 +61,11 @@ rispettare la quota di Google. In caso di `Quota Exceeded`, il programma attende
 circa un minuto e riprova automaticamente. È possibile modificare la pausa con
 `--request-delay`, ad esempio `--request-delay 1.5`.
 
+Durante l'importazione lo standard output mostra la fase corrente e, per ogni
+elemento nuovo, titolo e avanzamento (`liste`, `task` o `passi/checklist`).
+Gli elementi già importati vengono saltati; per non rendere eccessivamente
+verbosa una ripresa vengono riepilogati ogni 25 elementi.
+
 Proteggere `credentials.json`, `token.json` e `import-state.json`: contengono
 rispettivamente credenziali applicative e/o autorizzazioni e identificativi del
 proprio account.

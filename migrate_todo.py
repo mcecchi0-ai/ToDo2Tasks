@@ -305,6 +305,7 @@ def api_call(operation: Callable[[], Any], request_delay: float = 0.0) -> Any:
                 f"{f' ({reason})' if reason else ''}; "
                 f"riprovo tra {delay:.1f}s...",
                 file=sys.stderr,
+                flush=True,
             )
             time.sleep(delay)
     raise AssertionError("loop di retry terminato in modo inatteso")
@@ -357,35 +358,68 @@ def migrate(
     request_delay: float = 0.0,
 ) -> dict[str, int]:
     counts = {"lists": 0, "tasks": 0, "steps": 0, "skipped": 0}
+    total_tasks = len(source.tasks)
+    total_steps = len(source.steps)
     entities_by_task: dict[str, list[sqlite3.Row]] = {}
     for entity in source.linked_entities:
         entities_by_task.setdefault(entity["task_local_id"], []).append(entity)
 
-    for folder in source.folders:
+    existing_lists = sum(folder["local_id"] in state["lists"] for folder in source.folders)
+    existing_tasks = sum(task["local_id"] in state["tasks"] for task in source.tasks)
+    existing_steps = sum(step["local_id"] in state["steps"] for step in source.steps)
+    print(
+        f"Ripresa: {existing_lists}/{len(source.folders)} liste, "
+        f"{existing_tasks}/{total_tasks} task e "
+        f"{existing_steps}/{total_steps} passi già presenti nello stato.",
+        flush=True,
+    )
+
+    print(f"[1/3] Liste da elaborare: {len(source.folders)}", flush=True)
+    for index, folder in enumerate(source.folders, start=1):
         source_id = folder["local_id"]
+        title = list_title(folder, source.groups)
         if source_id not in state["lists"]:
+            print(
+                f"[liste {index}/{len(source.folders)}] Creazione: {title!r}",
+                flush=True,
+            )
             created = api_call(
-                lambda: service.tasklists().insert(
-                    body={"title": list_title(folder, source.groups)}
-                ),
+                lambda: service.tasklists().insert(body={"title": title}),
                 request_delay,
             )
             state["lists"][source_id] = created["id"]
             save_state(state_path, state)
             counts["lists"] += 1
+            print(f"[liste {index}/{len(source.folders)}] Creata.", flush=True)
         else:
             counts["skipped"] += 1
+            print(
+                f"[liste {index}/{len(source.folders)}] Già migrata: {title!r}",
+                flush=True,
+            )
 
-    for task in source.tasks:
+    print(f"[2/3] Task da elaborare: {total_tasks}", flush=True)
+    for index, task in enumerate(source.tasks, start=1):
         source_id = task["local_id"]
+        title = task["subject"] or "(senza titolo)"
         if source_id in state["tasks"]:
             counts["skipped"] += 1
+            if index == 1 or index % 25 == 0 or index == total_tasks:
+                print(
+                    f"[task {index}/{total_tasks}] Già migrato: {title!r}",
+                    flush=True,
+                )
             continue
         tasklist_id = state["lists"].get(task["task_folder_local_id"])
         if not tasklist_id:
             raise MigrationError(
                 f"Task {source_id} fa riferimento a una lista non migrata"
             )
+        print(
+            f"[task {index}/{total_tasks}] Creazione: {title!r} "
+            f"({task['status']})",
+            flush=True,
+        )
         created = api_call(
             lambda: service.tasks().insert(
                 tasklist=tasklist_id,
@@ -399,17 +433,29 @@ def migrate(
         }
         save_state(state_path, state)
         counts["tasks"] += 1
+        print(f"[task {index}/{total_tasks}] Creato.", flush=True)
 
-    for step in source.steps:
+    print(f"[3/3] Passi/checklist da elaborare: {total_steps}", flush=True)
+    for index, step in enumerate(source.steps, start=1):
         source_id = step["local_id"]
+        title = step["subject"] or "(senza titolo)"
         if source_id in state["steps"]:
             counts["skipped"] += 1
+            if index == 1 or index % 25 == 0 or index == total_steps:
+                print(
+                    f"[passi {index}/{total_steps}] Già migrato: {title!r}",
+                    flush=True,
+                )
             continue
         parent = state["tasks"].get(step["task_local_id"])
         if not parent:
             raise MigrationError(
                 f"Passo {source_id} fa riferimento a un task non migrato"
             )
+        print(
+            f"[passi {index}/{total_steps}] Creazione: {title!r}",
+            flush=True,
+        )
         created = api_call(
             lambda: service.tasks().insert(
                 tasklist=parent["tasklist_id"],
@@ -421,6 +467,7 @@ def migrate(
         state["steps"][source_id] = created["id"]
         save_state(state_path, state)
         counts["steps"] += 1
+        print(f"[passi {index}/{total_steps}] Creato.", flush=True)
     return counts
 
 
