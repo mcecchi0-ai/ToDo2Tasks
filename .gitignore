@@ -1,0 +1,18 @@
+# Microsoft To Do database and SQLite sidecar files
+todosqlite.db
+todosqlite.db-*
+*.db
+*.db-shm
+*.db-wal
+
+# Google OAuth credentials, token and migration state
+credentials.json
+client_secret_*.json
+token.json
+import-state.json
+
+# Python and editor artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.vscode/
